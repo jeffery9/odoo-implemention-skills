@@ -32,6 +32,29 @@ result = Skill("capability-twin-orchestrator", config={
 
 ## Workflow Types
 
+### 0. Requirements Specification Workflow (BA → Gap → Spec)
+
+Start from a user request instead of a module name. The orchestrator keeps the
+verbatim request, assigns a stable `request_id`, and runs three evidence-bound
+steps: business analysis (`BA-*`), gap analysis (same `BA-*` IDs + `gap_type`),
+and requirements specification (`SPEC-*` + `AC-*`). Missing `industry` / `region`
+are recorded as `unspecified`; they are never guessed.
+
+```python
+result = Skill("capability-twin-orchestrator", params={
+    "workflow_type": "requirements_specification",
+    "user_request": "库存模块需要增加负库存控制，仅在授权仓库允许负库存",
+    "target_module": "stock",
+    "industry": "manufacturing",
+    "region": "CN"
+})
+```
+
+Submit artifacts with `kind=business_analysis`, `gap_analysis` and
+`requirements_spec` via `submit_step_evidence`. The gate validates headings,
+IDs and placeholders, then cross-checks BA ↔ Gap ↔ Spec traceability. The
+chain never generates implementation code.
+
 ### 1. Analysis Workflows
 
 Coordinate analysis workflows:

@@ -2,8 +2,8 @@
 name: capability-gap-identifier-agent
 version: 1.0.0
 description: 能力差距识别代理 - 把客户需求与已提取的 Odoo 原生能力逐条比对，判定差距类型（原生缺失/配置不足/流程断链）并给出可验证的差距陈述，作为定制流水线的起点
-skills_used: ["source-traceability", "relationship-analysis", "knowledge-manager"]
-input_parameters: ["target_module", "requirement", "capability_scope"]
+skills_used: ["source-traceability", "relationship-analysis", "knowledge-manager", "fde-methodology"]
+input_parameters: ["target_module", "requirement", "capability_scope", "user_request", "industry", "region"]
 ---
 
 # Capability Gap Identifier Agent
@@ -132,3 +132,56 @@ Rules:
 
 下游 `capability-specification-definer-agent` 只消费 `gap_type != no_gap` 的条目；
 `clarifications_needed` 未清空前，下游不得进入编码阶段。
+
+## 10. 需求规格链路中的差距分析模式
+
+当 `config.expected_output=gap_analysis` 时，必须消费上游 `business_analysis`：
+
+- 逐条沿用 `BA-*` 的 `item_id`、`verbatim` 与 `normalized`，不得重新编号或改写后再判定。
+- `gap_type` 只允许 `no_gap | missing_native | config_insufficient | process_break | undecidable`。
+- 非 `no_gap` 条目必须给 `gap_statement`、`business_consequence` 与可复核 `evidence`。
+- `match=undecidable` 时必须写入 `clarifications_needed`，不得自行假设。
+
+Gap Analysis output contract：
+
+```json
+{
+  "status": "success | partial | error",
+  "request_id": "REQ-...",
+  "requirement_items": [{
+    "item_id": "BA-001",
+    "verbatim": "客户原话",
+    "normalized": "业务分析已归一化的需求",
+    "match": "covered | partial | not_covered | undecidable",
+    "matched_capabilities": [],
+    "gap_type": "no_gap | missing_native | config_insufficient | process_break | undecidable",
+    "gap_statement": "差在哪",
+    "evidence": [{"file": "addons/stock/models/stock_move.py", "lines": "1-80"}],
+    "business_consequence": "不解决的业务后果"
+  }],
+  "summary": {"total_items": 1, "covered": 0, "partial": 1, "not_covered": 0, "undecidable": 0},
+  "clarifications_needed": [{"item_id": "BA-002", "question": "..."}],
+  "gaps": {"incomplete_inputs": [], "unverified_claims": []},
+  "confidence": "high | medium | low"
+}
+```
+
+## 11. FDE 检查点（本步骤已挂载 fde-methodology）
+
+逐条记录 `pass / fail / n/a` + 证据，写入输出 `fde_checklist`：
+
+1. 先问题后方案：差距是否对应 BA 条目中的客户问题？
+2. 价值可证伪：业务后果是否指向具体单据、报表或控制点？
+3. 证据重于状态：`missing_native` 是否记录检索范围与未命中项？
+4. 双维质量分离：原生能力证据与业务影响分列。
+5. 定义与数字同屏：覆盖率如出现须给分子/分母口径。
+6. 无定义显示「—」：无法检索或证据缺失时不得填 0 或 yes。
+7. 不做总分与排名：不计算加权得分或成熟度等级。
+8. 复用不丢情境：复用的能力单元带来源与边界。
+9. 不造第二套事实：与 `kb/`、本体子图、源码锚点一致。
+
+```json
+"fde_checklist": [
+  {"item": 1, "result": "pass | fail | n/a", "evidence": "…"}
+]
+```
