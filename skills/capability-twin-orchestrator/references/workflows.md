@@ -30,6 +30,24 @@ Refine and verify results.
 ## Customization (N Steps)
 Iterative development of custom features based on identified Gaps.
 
+## Requirements Specification Sub-Chain (mounted, not a new phase)
+
+`workflow_type=requirements_specification` (aliases: `gap_analysis`,
+`business_analysis`) starts from `user_request` and runs three evidence-bound
+steps without generating code:
+
+| Step | Agent | Artifact kind | Stable IDs | Gate |
+|---|---|---|---|---|
+| 1 | `business-process-agent` | `business_analysis` | `BA-*` | request verbatim + objective/rule/constraint/open question |
+| 2 | `capability-gap-identifier-agent` | `gap_analysis` | same `BA-*` | match/gap_type/evidence/business consequence |
+| 3 | `capability-specification-definer-agent` | `requirements_spec` | `SPEC-*`, `AC-*` | data contract + behaviour rule + acceptance case + protected behaviour |
+
+`evidence_gate` validates each artifact's headings and IDs. After all three
+steps submit evidence, `_requirements_bundle_report` cross-checks BA ↔ Gap ↔
+Spec. Missing request, unknown IDs, uncovered gaps, missing acceptance cases,
+or placeholders fail closed (`status=blocked`). This chain does not change
+`6+3+4+N` numbering and does not replace the Gherkin source of truth.
+
 ## FDE 2.0 Checkpoints (attached, not new phases)
 
 The `fde-methodology` skill is granted at the review and quality-gate steps below.

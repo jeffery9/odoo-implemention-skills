@@ -22,7 +22,8 @@
         "documentation-miner",
         "relationship-analysis",
         "generic-analyzer",
-        "knowledge-manager"
+        "knowledge-manager",
+        "fde-methodology"
       ]
     },
     "capability-extractor-agent": {
@@ -72,7 +73,8 @@
       "skills_used": [
         "source-traceability",
         "relationship-analysis",
-        "knowledge-manager"
+        "knowledge-manager",
+        "fde-methodology"
       ]
     },
     "capability-specification-definer-agent": {
@@ -96,7 +98,9 @@
       "skills_used": [
         "template-processor",
         "generic-analyzer",
-        "knowledge-manager"
+        "knowledge-manager",
+        "fde-methodology",
+        "gherkin-bdd"
       ]
     },
     "code-autogenerator-agent": {

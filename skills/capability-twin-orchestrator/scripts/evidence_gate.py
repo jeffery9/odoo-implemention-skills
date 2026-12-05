@@ -20,6 +20,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+import requirements_spec
+
 FDE_ITEMS: tuple = tuple(range(1, 10))
 FDE_RESULTS = {"pass", "fail", "n/a"}
 
@@ -114,6 +116,11 @@ def build_contract(step: Any, skills_granted: Optional[Iterable[str]] = None,
         "required_anchors": 1 if "source-traceability" in skills else 0,
         "fde_items": list(FDE_ITEMS) if "fde-methodology" in skills else [],
     }
+    artifact_kinds = info.get("required_artifact_kinds")
+    if isinstance(artifact_kinds, (list, tuple)) and artifact_kinds:
+        contract["required_artifact_kinds"] = list(artifact_kinds)
+    if info.get("bundle_type"):
+        contract["bundle_type"] = info["bundle_type"]
     if ontology is not None:
         contract["ontology"] = ontology
     return contract
@@ -253,6 +260,7 @@ def validate(evidence: Any, contract: Any,
         issues.append(f"产物数量不足：需要 {required_artifacts}，实际 {len(artifacts)}")
 
     anchors = 0
+    artifact_kinds: set = set()
     for i, item in enumerate(artifacts):
         if not isinstance(item, dict):
             issues.append(f"artifacts[{i}] 必须是对象")
@@ -270,12 +278,26 @@ def validate(evidence: Any, contract: Any,
             issues.append(f"artifacts[{i}].anchor 无效")
         elif isinstance(anchor, str) and anchor.strip():
             anchors += 1
-        validated["artifacts"].append({
+        kind = item.get("kind", "artifact")
+        if isinstance(kind, str):
+            artifact_kinds.add(kind)
+        entry = {
             "path": str(path.relative_to(base.resolve())),
-            "kind": item.get("kind", "artifact"),
+            "kind": kind,
             "anchor": anchor,
             "bytes": size,
-        })
+        }
+        if isinstance(kind, str) and kind in requirements_spec.ARTIFACT_KINDS:
+            content = path.read_text(encoding="utf-8", errors="replace")
+            schema_report = requirements_spec.validate_artifact(kind, content)
+            entry["schema_validation"] = schema_report
+            issues.extend(schema_report["issues"])
+        validated["artifacts"].append(entry)
+
+    required_kinds = set(contract.get("required_artifact_kinds") or [])
+    missing_kinds = sorted(required_kinds - artifact_kinds)
+    if missing_kinds:
+        issues.append(f"缺少必需产物类型：{missing_kinds}")
 
     required_anchors = int(contract.get("required_anchors", 0) or 0)
     if anchors < required_anchors:

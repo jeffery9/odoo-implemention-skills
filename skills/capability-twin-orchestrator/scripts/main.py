@@ -25,6 +25,7 @@ if str(_SCRIPT_DIR) not in sys.path:
 
 from capability_registry import CapabilityRegistry
 import evidence_gate
+import requirements_spec
 
 # Import new modules
 from config import CapabilityTwinConfig
@@ -653,6 +654,10 @@ class CapabilityTwinOrchestratorSkill:
                 result = self.execute_demand_side_analysis(workflow_params)
             elif workflow_type == "customization":
                 result = self.execute_customization_workflow(workflow_params)
+            elif workflow_type in (
+                    "requirements_specification", "requirements_spec",
+                    "gap_analysis", "business_analysis"):
+                result = self.execute_requirements_specification_workflow(workflow_params)
             else:
                 result = self.execute_full_analysis_workflow(workflow_params)
 
@@ -1251,6 +1256,155 @@ class CapabilityTwinOrchestratorSkill:
             "results": results,
         }
 
+    def execute_requirements_specification_workflow(
+            self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """User request -> Business Analysis -> Gap Analysis -> Requirements Spec.
+
+        This is a sub-chain mounted on the customization/demand side.  It does
+        not add a new 6+3+4+N phase and never generates implementation code.
+        Missing user intent fails closed instead of producing a generic spec.
+        """
+        workflow_type = "requirements_specification"
+        logger.info("Executing requirements specification workflow")
+        try:
+            request = requirements_spec.normalize_request(params)
+        except ValueError as exc:
+            return {
+                "workflow_type": workflow_type,
+                "status": "error",
+                "error": str(exc),
+                "target_module": params.get("target_module"),
+                "timestamp": datetime.now().isoformat(),
+            }
+
+        self.shared_context["requirements_request"] = request
+        if self.file_tracker:
+            self.file_tracker.add_notes(
+                "Requirements request",
+                f"request_id={request['request_id']} "
+                f"module={request['target_module']} "
+                f"industry={request['industry']} region={request['region']} "
+                f"unspecified={request['unspecified_fields']}")
+
+        common_config = {
+            "user_request": request["verbatim"],
+            "request_id": request["request_id"],
+            "target_module": request["target_module"],
+            "industry": request["industry"],
+            "region": request["region"],
+            "analysis_depth": request["analysis_depth"],
+        }
+        workflow_steps = [
+            {
+                "step": 1,
+                "name": "Business Analysis",
+                "agent_type": "business-process-agent",
+                "sub_goal": (
+                    f"执行业务分析：把用户诉求 {request['request_id']} 拆成可判定的 "
+                    "需求条目、业务规则、约束、假设与开放问题"),
+                "skills_granted": [
+                    "documentation-miner", "relationship-analysis",
+                    "generic-analyzer", "knowledge-manager", "fde-methodology",
+                ],
+                "config": {
+                    **common_config,
+                    "expected_output": "business_analysis",
+                    "artifact_kind": "business_analysis",
+                    "required_artifact_kinds": ["business_analysis"],
+                    "bundle_type": "requirements_spec",
+                },
+            },
+            {
+                "step": 2,
+                "name": "Gap Analysis",
+                "agent_type": "capability-gap-identifier-agent",
+                "sub_goal": (
+                    f"执行差距分析：逐条比较 {request['request_id']} 的业务需求与 "
+                    "Odoo 原生能力，保留 BA-* 条目 ID"),
+                "skills_granted": [
+                    "source-traceability", "relationship-analysis",
+                    "knowledge-manager", "fde-methodology",
+                ],
+                "config": {
+                    **common_config,
+                    "expected_output": "gap_analysis",
+                    "artifact_kind": "gap_analysis",
+                    "required_artifact_kinds": ["gap_analysis"],
+                    "bundle_type": "requirements_spec",
+                },
+            },
+            {
+                "step": 3,
+                "name": "Requirements Specification",
+                "agent_type": "capability-specification-definer-agent",
+                "sub_goal": (
+                    f"撰写需求规格：覆盖 {request['request_id']} 的全部需定制差距，"
+                    "每条规格给出数据契约、行为规则、验收用例与保护范围"),
+                "skills_granted": [
+                    "template-processor", "generic-analyzer", "knowledge-manager",
+                    "fde-methodology", "gherkin-bdd",
+                ],
+                "config": {
+                    **common_config,
+                    "expected_output": "requirements_spec",
+                    "artifact_kind": "requirements_spec",
+                    "required_artifact_kinds": ["requirements_spec"],
+                    "bundle_type": "requirements_spec",
+                },
+            },
+        ]
+
+        results: List[Dict[str, Any]] = []
+        for step in workflow_steps:
+            logger.info("Executing requirements step %s: %s", step["step"], step["name"])
+            if self.file_tracker:
+                self.file_tracker.update_task_plan_status(
+                    f"Executing {step['name']}",
+                    f"Requirements Specification - Step {step['step']}")
+                self.file_tracker.add_notes(
+                    f"Step {step['step']}: {step['name']}",
+                    f"Starting execution with goal: {step['sub_goal']}")
+
+            config = dict(step["config"])
+            config["upstream_outputs"] = self.shared_context.get("step_outputs", {})
+            subagent_result = self.execute_subagent(
+                agent_type=step["agent_type"],
+                goal=step["sub_goal"],
+                skills_granted=step["skills_granted"],
+                config=config,
+                step=step["step"],
+                step_name=step["name"],
+            )
+            self.subagent_results[step["name"]] = subagent_result
+            results.append({
+                "step": step["step"],
+                "name": step["name"],
+                "result": subagent_result,
+            })
+            self._update_shared_context(step["name"], subagent_result)
+            if self.file_tracker:
+                self.file_tracker.add_to_analysis_report(
+                    f"Requirements Step {step['step']}: {step['name']}",
+                    json.dumps(subagent_result, default=str, ensure_ascii=False)[:500])
+
+        outcome = self._workflow_outcome(results)
+        bundle_report = self._requirements_bundle_report()
+        if bundle_report is not None:
+            outcome["requirements_spec_bundle"] = bundle_report
+            if bundle_report["status"] == "fail":
+                outcome["status"] = "blocked"
+                outcome["blocked_at"] = "Requirements Specification cross-artifact gate"
+        if self.file_tracker:
+            self.file_tracker.update_task_plan_status(
+                f"Requirements specification — {outcome['status']}", "Phase 5")
+        return {
+            "workflow_type": workflow_type,
+            "requirement": request["verbatim"],
+            "request_id": request["request_id"],
+            **outcome,
+            "results": results,
+        }
+
     def execute_full_analysis_workflow(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """
         Execute full analysis workflow combining all phases
@@ -1499,9 +1653,14 @@ class CapabilityTwinOrchestratorSkill:
             if isinstance(result, dict):
                 result.setdefault("skills_granted", list(skills_granted))
                 result["ontology_contract"] = ontology_binding
+                contract_step = {
+                    "step": step, "name": step_name or "", "agent_type": agent_type,
+                    "required_artifact_kinds": config.get("required_artifact_kinds", []),
+                    "bundle_type": config.get("bundle_type"),
+                }
                 result["evidence_contract"] = evidence_gate.build_contract(
-                    {"step": step, "name": step_name or "", "agent_type": agent_type},
-                    skills_granted, self.workflow_id, ontology=ontology_binding)
+                    contract_step, skills_granted, self.workflow_id,
+                    ontology=ontology_binding)
                 result["evidence_validation"] = {
                     "status": "pending",
                     "issues": ["尚未提交步骤证据"],
@@ -1561,6 +1720,8 @@ class CapabilityTwinOrchestratorSkill:
                 "agent_name": result.get("agent_type", ""),
                 "status": result.get("status", "unknown")
             }
+            # 需求规格链路需要下游读取上游结构化输出；元数据引用不足以支撑逐条追溯。
+            self.shared_context.setdefault("step_outputs", {})[step_name] = result
 
             # Store capability units if present
             if "capability_units" in result:
@@ -1647,6 +1808,39 @@ class CapabilityTwinOrchestratorSkill:
             return "success"
         return "failed"
 
+    def _requirements_bundle_report(self) -> Optional[Dict[str, Any]]:
+        """Cross-artifact BA/Gap/Spec check once all three artifacts exist."""
+        entries = [
+            data for data in self.step_registry.values()
+            if (data.get("evidence_contract") or {}).get("bundle_type")
+            == "requirements_spec"
+        ]
+        if not entries:
+            return None
+        wanted = set(requirements_spec.ARTIFACT_KINDS)
+        paths: Dict[str, Path] = {}
+        for entry in entries:
+            for artifact in (entry.get("result", {}).get("evidence", {}) or {}).get(
+                    "artifacts", []):
+                if not isinstance(artifact, dict):
+                    continue
+                kind = artifact.get("kind")
+                raw = artifact.get("path")
+                if kind not in wanted or not isinstance(raw, str):
+                    continue
+                path = Path(raw)
+                if not path.is_absolute():
+                    path = Path(self.evidence_base_dir) / path
+                paths[kind] = path
+        missing = sorted(wanted - set(paths))
+        if missing:
+            return {
+                "status": "pending",
+                "issues": [f"等待产物提交：{missing}"],
+                "missing_artifacts": missing,
+            }
+        return requirements_spec.validate_markdown_bundle(paths)
+
     def _workflow_outcome(self, results: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
         """
         按子步骤真实状态与证据汇总工作流结论。
@@ -1701,7 +1895,12 @@ class CapabilityTwinOrchestratorSkill:
         else:
             status = "delegated"
 
-        return {
+        bundle_report = self._requirements_bundle_report()
+        if bundle_report is not None and bundle_report["status"] == "fail":
+            # 单件证据都通过，但 BA/Gap/Spec 之间的追溯断裂时不得宣告完成。
+            status = "blocked"
+
+        outcome = {
             "status": status,
             "steps_total": total,
             "steps_completed": counts["success"],
@@ -1712,6 +1911,9 @@ class CapabilityTwinOrchestratorSkill:
             "requires_semantic_execution": (
                 counts["delegated"] > 0 or status == "delegated"),
         }
+        if bundle_report is not None:
+            outcome["requirements_spec_bundle"] = bundle_report
+        return outcome
 
 def execute_skill(skill_params: Dict[str, Any]) -> Dict[str, Any]:
     """

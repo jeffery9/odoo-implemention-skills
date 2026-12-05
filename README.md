@@ -59,15 +59,21 @@ Skill("capability-twin-orchestrator", params={
 })
 ```
 
-### 4.2 业务 Gap 深度对标 (Gap Analysis)
-将具体的自然语言业务需求与 Odoo 原生框架进行两阶段语义 Gap 对标，产生零幻觉、带物理代码行号（Traceability）的合规对标解决方案：
+### 4.2 从用户诉求到需求规格 (BA → Gap → Spec)
+将用户的自然语言诉求依次执行业务分析、差距分析与需求规格撰写；规格必须保留诉求原话，
+逐条追溯 `BA-*` → 差距 → `SPEC-*`，并为每条规格给出验收用例。`gap_analysis` /
+`business_analysis` 是该链路的兼容别名。缺少诉求原文时拒绝执行，不生成通用模板。
 ```python
 Skill("capability-twin-orchestrator", params={
     "target_module": "account",
-    "workflow_type": "gap_analysis",
-    "user_input": "需要实现符合中国财务规范的‘发出商品（Shipped but not invoiced）’与主营业务成本的严格配比核算"
+    "workflow_type": "requirements_specification",
+    "user_request": "需要实现符合中国财务规范的‘发出商品（Shipped but not invoiced）’与主营业务成本的严格配比核算",
+    "industry": "accounting",
+    "region": "CN"
 })
 ```
+三份产物分别是 `business_analysis.md`、`gap_analysis.md`、`requirements_spec.md`；
+产物结构由 `evidence_gate` 校验，跨产物追溯由编排器在证据提交后复核，断裂时返回 `blocked`。
 
 ---
 
@@ -171,8 +177,8 @@ UAT 脚本、追溯矩阵与自动化步骤定义均由工具派生，交付模�
   “Business Scenario Contract” 一节（挂载，不新增阶段、不改 `6+3+4+N` 编号）
 - 边界：自动化通过 = 工程完成（G2）；交付验收 ≠ 价值实现（FDE 2.0 §5.5）
 
-本轮基线：2 个功能 / 5 个场景 / 21 个步骤，`errors=0`、`warnings=0`；能力单元自测 23/23 通过。
-外部 runner（pytest-bdd / behave）未安装，L2 场景执行未计入通过项。
+场景清单与门禁结果以 `gherkin_gate` 实测输出为准；外部 runner
+（pytest-bdd / behave）未安装时，L2 场景执行不计入通过项。
 
 ---
 

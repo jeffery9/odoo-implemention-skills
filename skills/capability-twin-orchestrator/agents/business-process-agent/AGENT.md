@@ -2,8 +2,8 @@
 name: business-process-agent
 version: 2.0.0
 description: 业务流程代理 - 把领域分析结果整合为端到端业务链（procurement-to-pay、order-to-cash、manufacturing-to-delivery、record-to-report），输出带单据流转与状态迁移证据的流程模型
-skills_used: ["documentation-miner", "relationship-analysis", "generic-analyzer", "knowledge-manager"]
-input_parameters: ["target_module", "analysis_depth", "selected_value_streams"]
+skills_used: ["documentation-miner", "relationship-analysis", "generic-analyzer", "knowledge-manager", "fde-methodology"]
+input_parameters: ["target_module", "analysis_depth", "selected_value_streams", "user_request", "industry", "region"]
 ---
 
 # Business Process Agent
@@ -147,3 +147,59 @@ Rules:
 
 下游 `industry-requirements-agent` 需要：价值流清单、节点表（含交接单据）、`breaks` 清单。
 交付时必须同时给出 `confidence` 与未核验项，供下游决定是否先补证。
+
+## 10. 需求规格链路中的业务分析模式
+
+当 `config.expected_output=business_analysis` 时，本代理按用户诉求执行业务分析，
+而不是输出价值流模型。输入新增 `user_request`（原话）、`industry`、`region`、
+`request_id`；`industry` / `region` 标记为 `unspecified` 时不得猜测具体法规或地区规则。
+
+Business Analysis output contract（必须逐条给 ID，禁止把客户原话改写后再判定）：
+
+```json
+{
+  "status": "success | partial | error",
+  "request_id": "REQ-...",
+  "verbatim_request": "客户原话",
+  "objectives": ["业务目标，每条可判定"],
+  "stakeholders": [{"role": "角色", "need": "业务诉求"}],
+  "as_is": "现状与痛点",
+  "to_be": "期望结果",
+  "requirement_items": [{
+    "item_id": "BA-001",
+    "verbatim": "客户原话中的对应片段",
+    "normalized": "可判定、可验收的需求表述",
+    "business_reason": "为什么需要",
+    "acceptance_outcome": "怎样算做对"
+  }],
+  "business_rules": [{"rule_id": "BR-001", "statement": "规则陈述"}],
+  "constraints": [],
+  "assumptions": [],
+  "open_questions": [],
+  "gaps": {"incomplete_inputs": [], "unverified_claims": []},
+  "confidence": "high | medium | low"
+}
+```
+
+DoD：至少一个 `BA-*` 条目；每条需求保留原话并给验收结果；开放问题不得隐藏为假设；
+下游 `capability-gap-identifier-agent` 必须沿用同一 `item_id`。
+
+## 11. FDE 检查点（本步骤已挂载 fde-methodology）
+
+逐条记录 `pass / fail / n/a` + 证据，写入输出 `fde_checklist`：
+
+1. 先问题后方案：每个 BA 条目是否对应具体客户问题与业务负责人？
+2. 价值可证伪：是否给出验收结果或明确「无基线」，不编造数字？
+3. 证据重于状态：未核验判断是否进入 `gaps.unverified_claims`？
+4. 双维质量分离：业务证据与工程证据分列，不互相替代。
+5. 定义与数字同屏：出现指标时说明起点/终点事件与口径。
+6. 无定义显示「—」：缺失事件不写 0。
+7. 不做总分与排名：不计算加权得分或成熟度等级。
+8. 复用不丢情境：引用既有流程须带来源、边界与版本。
+9. 不造第二套事实：复用 `kb/` 与注册表记录，不另建并行登记。
+
+```json
+"fde_checklist": [
+  {"item": 1, "result": "pass | fail | n/a", "evidence": "…"}
+]
+```

@@ -60,6 +60,9 @@ jobs:
       - name: Ontology semantic benchmark (fixture, deterministic)
         run: python scripts/ontology_benchmark.py --out /tmp/ontology-benchmark.json
 
+      - name: Requirements specification guard (BA -> Gap -> Spec)
+        run: python scripts/check_requirements_spec.py --self-test
+
       - name: Ontology manifest guard (explicit skip when source absent)
         run: python scripts/check_ontology.py --manifest ontology/manifest.json --out /tmp/ontology-rebuilt
 
